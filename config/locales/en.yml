@@ -299,6 +299,8 @@ en:
   taler:
     order_status:
       claimed: "The payment request expired. Please try again."
+      # Not a Taler status: the paid amount differs from the payment amount.
+      amount_mismatch: "The order changed after you started paying. Please contact the shop about your payment and try again."
   activemodel:
     errors:
       messages:

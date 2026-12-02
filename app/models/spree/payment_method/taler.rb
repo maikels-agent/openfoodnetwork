@@ -67,17 +67,21 @@ module Spree
       # when the user is redirected back to the app.
       #
       # The payment has already been made and we need to verify the success.
-      def purchase(_money, _source, gateway_options)
+      #
+      # The Taler order was created with the payment amount at that time.
+      # The order total and the payment amount can change while the customer
+      # is paying, so we check that the paid amount is still the right one.
+      def purchase(money, _source, gateway_options)
         payment = gateway_options[:payment]
 
         return unless payment.response_code
 
         taler_order = taler_order(id: payment.response_code)
         status = taler_order.fetch("order_status")
-        success = (status == "paid")
+        status = "amount_mismatch" if status == "paid" && !paid_amount?(taler_order, money, payment)
         message = I18n.t(status, default: status, scope: "taler.order_status")
 
-        ActiveMerchant::Billing::Response.new(success, message)
+        ActiveMerchant::Billing::Response.new(status == "paid", message)
       end
 
       def credit(money, response_code, gateway_options)
@@ -120,6 +124,13 @@ module Spree
       end
 
       private
+
+      # Taler amounts look like "KUDOS:5.5". Money is given in cents.
+      def paid_amount?(taler_order, money, payment)
+        paid_currency, paid_value = taler_order.fetch("contract_terms")["amount"].split(":", 2)
+
+        paid_currency == currency(payment) && BigDecimal(paid_value) * 100 == money
+      end
 
       def load_payment(order)
         order.payments.checkout.where(payment_method: self).last

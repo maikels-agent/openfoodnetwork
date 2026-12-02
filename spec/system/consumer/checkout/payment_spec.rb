@@ -446,6 +446,11 @@ RSpec.describe "As a consumer, I want to checkout my order" do
               end
               allow_any_instance_of(Taler::Order)
                 .to receive(:fetch).with("order_status").and_return("paid")
+              allow_any_instance_of(Taler::Order)
+                .to receive(:fetch).with("contract_terms") do
+                  payment = Spree::Payment.last
+                  { "amount" => "#{payment.currency}:#{payment.amount}" }
+              end
             end
 
             it_behaves_like "different payment methods", "Taler"
