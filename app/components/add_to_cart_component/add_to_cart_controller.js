@@ -2,7 +2,8 @@ import { Controller } from "stimulus";
 import { renderStreamMessage } from "@hotwired/turbo";
 import showHttpError from "js/services/show_http_error";
 
-// Add to cart widget of the product grid (AddToCartComponent).
+// Add to cart widget of the shopfront (AddToCartComponent, and its copy in
+// the AngularJS product list: app/views/shop/products/_add_to_cart.html.haml).
 //
 // Quantity changes are saved to the cart with a debounce and only one
 // request in flight at a time; changes made while saving are coalesced
@@ -15,8 +16,10 @@ import showHttpError from "js/services/show_http_error";
 // legacy invariant: min <= max <= stock on hand, and raising min above max
 // pulls max up with it.
 //
-// Dispatches "cart:updating" and "cart:settled" window events so the
-// cart-sidebar controller can show the busy state while saving.
+// Dispatches "cart:updating" and "cart:settled" events on window so the
+// cart-sidebar controller can show the busy state while saving, and
+// "cart:changed" with the quantities shown whenever they change (and on
+// connect), so the AngularJS product list can keep its rows up to date.
 export default class extends Controller {
   static targets = [
     "addButton",
@@ -49,6 +52,7 @@ export default class extends Controller {
     this.lastQuantity = this.quantity;
     if (this.groupBuyValue) this.lastMaxQuantity = this.maxQuantity;
     this.render();
+    this.notifyChange();
   }
 
   disconnect() {
@@ -89,6 +93,23 @@ export default class extends Controller {
     this.updateMaxQuantity(value);
   }
 
+  // The cart has been emptied on the server, e.g. by changing the order cycle.
+  clear() {
+    clearTimeout(this.saveTimeout);
+    this.queued = false;
+
+    this.quantityTarget.value = 0;
+    this.lastQuantity = 0;
+    if (this.groupBuyValue) {
+      this.maxQuantityTarget.value = 0;
+      this.lastMaxQuantity = 0;
+    }
+    this.render();
+    this.notifyChange();
+
+    if (this.dirty && !this.saving) this.setSettled();
+  }
+
   // private
 
   get quantity() {
@@ -109,6 +130,7 @@ export default class extends Controller {
 
     this.lastQuantity = clamped;
     this.render();
+    this.notifyChange();
     this.scheduleSave();
   }
 
@@ -132,6 +154,7 @@ export default class extends Controller {
 
     this.lastMaxQuantity = clamped;
     this.render();
+    this.notifyChange();
     this.scheduleSave();
   }
 
@@ -148,7 +171,8 @@ export default class extends Controller {
       if (this.groupBuyValue) this.maxQuantityContainerTarget.style.display = "none";
     }
 
-    // disable button when we reach the stock on hand
+    // disable buttons when we reach the stock on hand
+    this.addButtonTarget.querySelector("button").disabled = this.variantOnHandValue < 1;
     this.plusButtonTarget.disabled = quantity >= this.variantOnHandValue;
 
     if (this.groupBuyValue) {
@@ -215,15 +239,37 @@ export default class extends Controller {
     }
   }
 
+  notifyChange() {
+    this.dispatch("changed", {
+      target: window,
+      prefix: "cart",
+      detail: {
+        variantId: this.variantIdValue,
+        quantity: this.quantity,
+        maxQuantity: this.groupBuyValue ? this.maxQuantity : null,
+        onHand: this.variantOnHandValue,
+      },
+    });
+  }
+
   setDirty() {
     if (this.dirty) return;
 
     this.dirty = true;
-    this.dispatch("updating", { prefix: "cart", detail: { variantId: this.variantIdValue } });
+    this.dispatch("updating", {
+      target: window,
+      prefix: "cart",
+      detail: { variantId: this.variantIdValue },
+    });
   }
 
   setSettled() {
     this.dirty = false;
-    this.dispatch("settled", { prefix: "cart", detail: { variantId: this.variantIdValue } });
+    // On window: a Turbo Stream may have replaced this widget in the meantime.
+    this.dispatch("settled", {
+      target: window,
+      prefix: "cart",
+      detail: { variantId: this.variantIdValue },
+    });
   }
 }

@@ -93,6 +93,15 @@ describe("AddToCartController", () => {
       expect(document.getElementById("quantity_buttons").style.display).toEqual("none");
     });
 
+    it("disables the Add button when out of stock", async () => {
+      expect(document.getElementById("add").disabled).toEqual(false);
+
+      document.body.innerHTML = htmlTemplate(0, 0);
+      await flushPromises();
+
+      expect(document.getElementById("add").disabled).toEqual(true);
+    });
+
     it("shows the remaining stock when low and not in cart", () => {
       expect(document.getElementById("remainingStock").style.display).toEqual("block");
 
@@ -189,6 +198,53 @@ describe("AddToCartController", () => {
 
       window.removeEventListener("cart:updating", updating);
       window.removeEventListener("cart:settled", settled);
+    });
+  });
+
+  describe("#clear", () => {
+    it("resets the quantity without saving", async () => {
+      const settled = jest.fn();
+      window.addEventListener("cart:settled", settled);
+      const element = document.querySelector("[data-controller='add-to-cart']");
+      element.setAttribute("data-action", "orderCycleSelected@window->add-to-cart#clear");
+      await flushPromises();
+
+      document.getElementById("add").click();
+      window.dispatchEvent(new CustomEvent("orderCycleSelected"));
+      jest.runAllTimers();
+
+      expect(input().value).toEqual("0");
+      expect(document.getElementById("add_container").style.display).toEqual("block");
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(settled).toHaveBeenCalled();
+      window.removeEventListener("cart:settled", settled);
+    });
+  });
+
+  describe("cart:changed events", () => {
+    let changes;
+    const recordChange = (event) => changes.push(event.detail);
+
+    beforeEach(() => {
+      changes = [];
+      window.addEventListener("cart:changed", recordChange);
+    });
+
+    afterEach(() => {
+      window.removeEventListener("cart:changed", recordChange);
+    });
+
+    it("reports the quantities shown on connect and on every change", async () => {
+      document.body.innerHTML = htmlTemplate(2);
+      await flushPromises();
+
+      document.getElementById("plus").click();
+      document.getElementById("plus").click(); // capped at the stock: no change
+
+      expect(changes).toEqual([
+        { variantId: 10, quantity: 2, maxQuantity: null, onHand: 3 },
+        { variantId: 10, quantity: 3, maxQuantity: null, onHand: 3 },
+      ]);
     });
   });
 
