@@ -280,7 +280,7 @@ jobs:
         with:
           name: visual-regression-screenshots
           path: tmp/capybara/visual/
-          retention-days: 7
+          retention-days: 14 # long enough to still accept changes after a week
           if-no-files-found: ignore
 
   engines:
